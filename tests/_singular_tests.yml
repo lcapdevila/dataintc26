@@ -1,0 +1,22 @@
+version: 2
+
+data_tests:
+  - name: assert_starship_pilot_links_are_reciprocal
+    description: >
+      Si nave y piloto están cargados, el vínculo debe aparecer en starships.pilots y
+      en people.starships. Detecta inconsistencias de SWAPI o errores al desanidar.
+
+  - name: assert_obt_starships_pilot_names_within_pilot_count
+    description: >
+      pilot_names no puede nombrar más pilotos que pilot_count. Detecta filas
+      duplicadas por el join con bridge_starship_pilot.
+
+  - name: assert_obt_pokemon_total_base_stats_is_sum
+    description: >
+      total_base_stats debe ser igual a la suma de las 6 columnas pivoteadas.
+      Detecta estadísticas perdidas o duplicadas en el pivot de obt_pokemon.
+
+  - name: assert_fct_starships_has_snapshot_for_every_starship
+    description: >
+      Cada nave de staging tiene su foto en fct_starships para su fecha de
+      extracción. Verifica que la carga incremental no pierda filas.

@@ -12,9 +12,11 @@ models:
             combination_of_columns: ['starship_id', 'character_id']
     columns:
       - name: starship_id
+        description: "{{ doc('starship_id') }}"
         data_tests:
           - not_null
       - name: character_id
+        description: "{{ doc('character_id') }}"
         data_tests:
           - not_null
       - name: declared_by_starship
@@ -33,7 +35,18 @@ models:
           arguments:
             combination_of_columns: ['pokemon_id', 'slot']
     columns:
+      - name: pokemon_id
+        description: "{{ doc('pokemon_id') }}"
+        data_tests:
+          - not_null
+      - name: slot
+        description: Posición del tipo (1 = primario, 2 = secundario).
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              arguments:
+                value_set: [1, 2]
       - name: type_name
+        description: Nombre del tipo (fire, flying, water...).
         data_tests:
           - not_null
 
@@ -44,9 +57,22 @@ models:
           arguments:
             combination_of_columns: ['pokemon_id', 'slot']
     columns:
-      - name: ability_name
+      - name: pokemon_id
+        description: "{{ doc('pokemon_id') }}"
         data_tests:
           - not_null
+      - name: slot
+        description: Posición de la habilidad (1 y 2 normales, 3 oculta).
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              arguments:
+                value_set: [1, 2, 3]
+      - name: ability_name
+        description: Nombre de la habilidad (blaze, solar-power...).
+        data_tests:
+          - not_null
+      - name: is_hidden
+        description: "`true` si es la habilidad oculta."
 
   - name: int_pokeapi__pokemon_stats
     description: Un registro por Pokémon y estadística base (siempre 6).
@@ -55,6 +81,25 @@ models:
           arguments:
             combination_of_columns: ['pokemon_id', 'stat_name']
     columns:
-      - name: base_stat
+      - name: pokemon_id
+        description: "{{ doc('pokemon_id') }}"
         data_tests:
           - not_null
+      - name: stat_name
+        description: Nombre de la estadística.
+        data_tests:
+          # obt_pokemon pivotea exactamente estas 6: si PokeAPI agrega o renombra
+          # una, este test avisa antes de que la OBT pierda la columna
+          - dbt_expectations.expect_column_distinct_values_to_equal_set:
+              arguments:
+                value_set: ['hp', 'attack', 'defense', 'special-attack', 'special-defense', 'speed']
+      - name: base_stat
+        description: Valor base de la estadística (en los juegos va de 1 a 255).
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+                max_value: 255
+      - name: effort
+        description: Puntos de esfuerzo (EV) que otorga al ser derrotado.

@@ -1,13 +1,19 @@
 version: 2
 
 models:
+  # ── PokeAPI ────────────────────────────────────────────────────────────────
   - name: stg_pokeapi__pokemon
     description: >
       Pokémon de PokeAPI con columnas renombradas y convertidas a unidades métricas.
       Conserva types, abilities y stats como JSON para desanidarlos en intermediate.
+    data_tests:
+      # Si la sync falla y deja la tabla vacía, el build se detiene acá
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1
     columns:
       - name: pokemon_id
-        description: Id del Pokémon en PokeAPI.
+        description: "{{ doc('pokemon_id') }}"
         data_tests:
           - unique
           - not_null
@@ -15,22 +21,53 @@ models:
         description: Nombre del Pokémon.
         data_tests:
           - not_null
+      - name: species_name
+        description: Especie a la que pertenece (en charizard coincide con el nombre).
+      - name: pokedex_order
+        description: Orden de PokeAPI para listar Pokémon; agrupa las formas de una misma especie.
+      - name: is_default
+        description: "`true` si es la forma por defecto de la especie."
       - name: height_m
         description: Altura en metros (PokeAPI la entrega en decímetros).
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
       - name: weight_kg
         description: Peso en kilos (PokeAPI lo entrega en hectogramos).
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: base_experience
+        description: Experiencia que otorga al ser derrotado.
+      - name: types
+        description: JSON array de tipos; se desanida en int_pokeapi__pokemon_types.
+      - name: abilities
+        description: JSON array de habilidades; se desanida en int_pokeapi__pokemon_abilities.
+      - name: stats
+        description: JSON array de estadísticas base; se desanida en int_pokeapi__pokemon_stats.
       - name: move_count
         description: Cantidad de movimientos; el array moves no tiene tope y no se modela.
+      - name: _airbyte_raw_id
+        description: "{{ doc('airbyte_raw_id') }}"
       - name: extracted_at
-        description: Momento de extracción por Airbyte.
+        description: "{{ doc('extracted_at') }}"
 
+  # ── SWAPI ──────────────────────────────────────────────────────────────────
   - name: stg_swapi__people
     description: >
       Personajes de SWAPI. El id sale de la URL, los textos numéricos pasan a número
       ('unknown' y 'n/a' → NULL) y las naves pilotadas quedan como JSON de URLs.
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1
     columns:
       - name: character_id
-        description: Id del personaje, tomado del final de su URL.
+        description: "{{ doc('character_id') }}"
         data_tests:
           - unique
           - not_null
@@ -45,18 +82,52 @@ models:
               arguments:
                 values: ['male', 'female', 'n/a', 'hermaphrodite', 'none']
       - name: birth_year_bby
-        description: Año de nacimiento en años antes de la batalla de Yavin (ABY queda negativo).
+        description: Año de nacimiento en años antes de la batalla de Yavin (BBY); los ABY quedan negativos.
+      - name: height_cm
+        description: Altura en centímetros.
+        data_tests:
+          # El personaje más alto de SWAPI (Yarael Poof) mide 264 cm
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 300
+      - name: mass_kg
+        description: Masa en kilos (`1,358` → 1358).
+      - name: hair_color
+        description: Color de pelo ('n/a' o 'none' cuando no aplica).
+      - name: eye_color
+        description: Color de ojos.
+      - name: skin_color
+        description: Color de piel.
+      - name: homeworld_id
+        description: Id del planeta natal, tomado de la URL de homeworld.
+      - name: film_count
+        description: "{{ doc('film_count') }}"
+      - name: starship_count
+        description: Cantidad de naves que pilotó, estén cargadas o no.
       - name: starship_urls
         description: JSON array con las URLs de las naves que pilotó.
+      - name: created_at
+        description: Fecha de creación del registro en SWAPI.
+      - name: edited_at
+        description: Fecha de la última edición del registro en SWAPI.
+      - name: _airbyte_raw_id
+        description: "{{ doc('airbyte_raw_id') }}"
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
 
   - name: stg_swapi__starships
     description: >
       Naves de SWAPI con las medidas convertidas a número. Reglas: '1,600' → 1600,
       '1000km' → 1000, rangos como '30-165' → límite superior, 'unknown' y 'n/a' → NULL,
       consumables → días (1 week = 7, 1 month = 30, 1 year = 365).
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1
     columns:
       - name: starship_id
-        description: Id de la nave, tomado del final de su URL.
+        description: "{{ doc('starship_id') }}"
         data_tests:
           - unique
           - not_null
@@ -64,17 +135,53 @@ models:
         description: Nombre de la nave.
         data_tests:
           - not_null
+      - name: model
+        description: Modelo de la nave.
+      - name: manufacturer
+        description: Fabricante (puede listar varios separados por coma).
       - name: starship_class
-        description: Clase de nave, en minúsculas para agrupar sin duplicados por mayúsculas.
+        description: "{{ doc('starship_class') }}"
+        data_tests:
+          - dbt_expectations.expect_column_values_to_have_consistent_casing
       - name: cost_in_credits
-        description: Costo en créditos galácticos.
+        description: "{{ doc('cost_in_credits') }}"
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
       - name: length_m
-        description: Largo en metros.
+        description: "{{ doc('length_m') }}"
       - name: crew
-        description: Tripulación; en rangos guarda el límite superior.
+        description: "{{ doc('crew') }}"
+      - name: passengers
+        description: "{{ doc('passengers') }}"
+      - name: cargo_capacity
+        description: "{{ doc('cargo_capacity') }}"
+      - name: max_atmosphering_speed
+        description: "{{ doc('max_atmosphering_speed') }}"
+      - name: hyperdrive_rating
+        description: "{{ doc('hyperdrive_rating') }}"
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 10
+                strictly: true
+      - name: mglt
+        description: "{{ doc('mglt') }}"
       - name: consumables_days
-        description: Autonomía de víveres, en días.
+        description: "{{ doc('consumables_days') }}"
+      - name: film_count
+        description: "{{ doc('film_count') }}"
       - name: pilot_count
-        description: Cantidad de pilotos declarados, estén cargados o no.
+        description: "{{ doc('pilot_count') }}"
       - name: pilot_urls
         description: JSON array con las URLs de los pilotos.
+      - name: created_at
+        description: Fecha de creación del registro en SWAPI.
+      - name: edited_at
+        description: Fecha de la última edición del registro en SWAPI.
+      - name: _airbyte_raw_id
+        description: "{{ doc('airbyte_raw_id') }}"
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"

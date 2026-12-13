@@ -27,8 +27,12 @@ sources:
             description: JSON array con hasta 3 habilidades ({slot, is_hidden, ability{name, url}}).
           - name: stats
             description: JSON array con las 6 estadísticas base ({base_stat, effort, stat{name, url}}).
+          - name: moves
+            description: JSON array de movimientos, sin tope (132 en charizard).
+          - name: _airbyte_raw_id
+            description: "{{ doc('airbyte_raw_id') }}"
           - name: _airbyte_extracted_at
-            description: Momento de extracción del registro por Airbyte.
+            description: "{{ doc('extracted_at') }}"
 
   - name: swapi
     description: >
@@ -46,8 +50,16 @@ sources:
             data_tests:
               - unique
               - not_null
+              # Contrato con la API: staging extrae el id de esta URL
+              - dbt_expectations.expect_column_values_to_match_regex:
+                  arguments:
+                    regex: '^https://swapi\.dev/api/people/[0-9]+/$'
           - name: starships
             description: JSON array con las URLs de las naves que pilotó.
+          - name: _airbyte_raw_id
+            description: "{{ doc('airbyte_raw_id') }}"
+          - name: _airbyte_extracted_at
+            description: "{{ doc('extracted_at') }}"
 
       - name: starships
         description: Naves espaciales (10 naves, del CR90 corvette al Rebel transport).
@@ -57,5 +69,12 @@ sources:
             data_tests:
               - unique
               - not_null
+              - dbt_expectations.expect_column_values_to_match_regex:
+                  arguments:
+                    regex: '^https://swapi\.dev/api/starships/[0-9]+/$'
           - name: pilots
             description: JSON array con las URLs de los personajes que la pilotan.
+          - name: _airbyte_raw_id
+            description: "{{ doc('airbyte_raw_id') }}"
+          - name: _airbyte_extracted_at
+            description: "{{ doc('extracted_at') }}"
