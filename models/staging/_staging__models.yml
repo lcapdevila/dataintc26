@@ -1,0 +1,80 @@
+version: 2
+
+models:
+  - name: stg_pokeapi__pokemon
+    description: >
+      Pokémon de PokeAPI con columnas renombradas y convertidas a unidades métricas.
+      Conserva types, abilities y stats como JSON para desanidarlos en intermediate.
+    columns:
+      - name: pokemon_id
+        description: Id del Pokémon en PokeAPI.
+        data_tests:
+          - unique
+          - not_null
+      - name: pokemon_name
+        description: Nombre del Pokémon.
+        data_tests:
+          - not_null
+      - name: height_m
+        description: Altura en metros (PokeAPI la entrega en decímetros).
+      - name: weight_kg
+        description: Peso en kilos (PokeAPI lo entrega en hectogramos).
+      - name: move_count
+        description: Cantidad de movimientos; el array moves no tiene tope y no se modela.
+      - name: extracted_at
+        description: Momento de extracción por Airbyte.
+
+  - name: stg_swapi__people
+    description: >
+      Personajes de SWAPI. El id sale de la URL, los textos numéricos pasan a número
+      ('unknown' y 'n/a' → NULL) y las naves pilotadas quedan como JSON de URLs.
+    columns:
+      - name: character_id
+        description: Id del personaje, tomado del final de su URL.
+        data_tests:
+          - unique
+          - not_null
+      - name: character_name
+        description: Nombre del personaje.
+        data_tests:
+          - not_null
+      - name: gender
+        description: Género tal como lo informa SWAPI ('n/a' en los droides).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['male', 'female', 'n/a', 'hermaphrodite', 'none']
+      - name: birth_year_bby
+        description: Año de nacimiento en años antes de la batalla de Yavin (ABY queda negativo).
+      - name: starship_urls
+        description: JSON array con las URLs de las naves que pilotó.
+
+  - name: stg_swapi__starships
+    description: >
+      Naves de SWAPI con las medidas convertidas a número. Reglas: '1,600' → 1600,
+      '1000km' → 1000, rangos como '30-165' → límite superior, 'unknown' y 'n/a' → NULL,
+      consumables → días (1 week = 7, 1 month = 30, 1 year = 365).
+    columns:
+      - name: starship_id
+        description: Id de la nave, tomado del final de su URL.
+        data_tests:
+          - unique
+          - not_null
+      - name: starship_name
+        description: Nombre de la nave.
+        data_tests:
+          - not_null
+      - name: starship_class
+        description: Clase de nave, en minúsculas para agrupar sin duplicados por mayúsculas.
+      - name: cost_in_credits
+        description: Costo en créditos galácticos.
+      - name: length_m
+        description: Largo en metros.
+      - name: crew
+        description: Tripulación; en rangos guarda el límite superior.
+      - name: consumables_days
+        description: Autonomía de víveres, en días.
+      - name: pilot_count
+        description: Cantidad de pilotos declarados, estén cargados o no.
+      - name: pilot_urls
+        description: JSON array con las URLs de los pilotos.

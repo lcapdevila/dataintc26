@@ -1,0 +1,16 @@
+# Credenciales (nunca versionar)
+.env
+
+# Artefactos de dbt
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# Bases locales de DuckDB
+*.duckdb
+*.duckdb.wal
+
+# Python
+__pycache__/
+.venv/

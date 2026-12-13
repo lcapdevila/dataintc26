@@ -1,0 +1,61 @@
+version: 2
+
+# Tablas crudas cargadas por Airbyte en MotherDuck (Full Refresh · Overwrite).
+# Cada source apunta a la base de MotherDuck donde escribe su connection.
+
+sources:
+  - name: pokeapi
+    description: >
+      PokeAPI (https://pokeapi.co), cargada por la connection pokeapi-source → MotherDuck.
+      Los campos anidados (types, abilities, stats, moves...) llegan como JSON.
+    database: airbyte_curso
+    schema: main
+    tables:
+      - name: pokemon
+        description: Un registro por Pokémon sincronizado. Hoy contiene solo charizard (id 6).
+        columns:
+          - name: id
+            description: Id del Pokémon en PokeAPI.
+            data_tests:
+              - unique
+              - not_null
+          - name: name
+            description: Nombre del Pokémon.
+          - name: types
+            description: JSON array con hasta 2 tipos ({slot, type{name, url}}).
+          - name: abilities
+            description: JSON array con hasta 3 habilidades ({slot, is_hidden, ability{name, url}}).
+          - name: stats
+            description: JSON array con las 6 estadísticas base ({base_stat, effort, stat{name, url}}).
+          - name: _airbyte_extracted_at
+            description: Momento de extracción del registro por Airbyte.
+
+  - name: swapi
+    description: >
+      Star Wars API (https://swapi.dev), cargada por Airbyte en la base starwars.
+      Todos los campos llegan como texto y las relaciones como URLs.
+      La sync trae solo la primera página de cada endpoint (10 registros).
+    database: starwars
+    schema: main
+    tables:
+      - name: people
+        description: Personajes de Star Wars (ids 1–10).
+        columns:
+          - name: url
+            description: URL del personaje; su último segmento es el id.
+            data_tests:
+              - unique
+              - not_null
+          - name: starships
+            description: JSON array con las URLs de las naves que pilotó.
+
+      - name: starships
+        description: Naves espaciales (10 naves, del CR90 corvette al Rebel transport).
+        columns:
+          - name: url
+            description: URL de la nave; su último segmento es el id.
+            data_tests:
+              - unique
+              - not_null
+          - name: pilots
+            description: JSON array con las URLs de los personajes que la pilotan.

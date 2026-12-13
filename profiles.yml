@@ -1,0 +1,15 @@
+# Conexión a MotherDuck. Este archivo no contiene secretos.
+#
+# El token se lee de la variable de entorno MOTHERDUCK_TOKEN (ver .env.example),
+# que la extensión de MotherDuck toma automáticamente. Por eso no va dentro de
+# `path`: así no aparece en la salida de `dbt debug` ni en los logs.
+# La expresión {{ env_var(...) and '' }} no agrega nada a la ruta; solo hace que
+# dbt falle con un mensaje claro si la variable no está definida.
+dataintc26g1_t5:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "md:airbyte_curso{{ env_var('MOTHERDUCK_TOKEN') and '' }}"
+      schema: main
+      threads: 4

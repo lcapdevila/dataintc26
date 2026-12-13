@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: int_swapi__starship_pilots
+    description: >
+      Relación muchos a muchos entre naves y pilotos. Une lo que declaran ambos lados
+      (starships.pilots y people.starships) y marca qué extremos están cargados, para
+      que los marts generen miembros inferidos.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['starship_id', 'character_id']
+    columns:
+      - name: starship_id
+        data_tests:
+          - not_null
+      - name: character_id
+        data_tests:
+          - not_null
+      - name: declared_by_starship
+        description: El vínculo aparece en starships.pilots.
+      - name: declared_by_character
+        description: El vínculo aparece en people.starships.
+      - name: is_starship_loaded
+        description: La nave está en la tabla cruda (si no, será un miembro inferido).
+      - name: is_character_loaded
+        description: El personaje está en la tabla cruda (si no, será un miembro inferido).
+
+  - name: int_pokeapi__pokemon_types
+    description: Un registro por Pokémon y tipo (hasta 2, ordenados por slot).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['pokemon_id', 'slot']
+    columns:
+      - name: type_name
+        data_tests:
+          - not_null
+
+  - name: int_pokeapi__pokemon_abilities
+    description: Un registro por Pokémon y habilidad (hasta 3; is_hidden marca la oculta).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['pokemon_id', 'slot']
+    columns:
+      - name: ability_name
+        data_tests:
+          - not_null
+
+  - name: int_pokeapi__pokemon_stats
+    description: Un registro por Pokémon y estadística base (siempre 6).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['pokemon_id', 'stat_name']
+    columns:
+      - name: base_stat
+        data_tests:
+          - not_null

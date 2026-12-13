@@ -1,0 +1,120 @@
+version: 2
+
+models:
+  # ── Compartida ─────────────────────────────────────────────────────────────
+  - name: dim_date
+    description: Dimensión de fechas conformada, compartida por todos los hechos.
+    columns:
+      - name: date_key
+        description: Clave en formato AAAAMMDD.
+        data_tests:
+          - unique
+          - not_null
+
+  # ── Estrella SWAPI ─────────────────────────────────────────────────────────
+  - name: fct_starships
+    description: >
+      Snapshot periódico (incremental): una fila por nave y día de extracción, con las
+      medidas técnicas ya convertidas a número.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['starship_key', 'date_key']
+    columns:
+      - name: starship_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_starship')
+                field: starship_key
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+  - name: dim_starship
+    description: Atributos descriptivos de cada nave (SCD 1), con miembros inferidos.
+    columns:
+      - name: starship_key
+        description: Clave sustituta (hash de starship_id).
+        data_tests:
+          - unique
+          - not_null
+      - name: starship_id
+        data_tests:
+          - unique
+          - not_null
+      - name: is_inferred
+        description: Nave referenciada por un personaje pero no cargada; solo tiene el id.
+
+  - name: dim_character
+    description: Atributos de cada personaje (SCD 1), con miembros inferidos.
+    columns:
+      - name: character_key
+        description: Clave sustituta (hash de character_id).
+        data_tests:
+          - unique
+          - not_null
+      - name: character_id
+        data_tests:
+          - unique
+          - not_null
+      - name: is_inferred
+        description: Piloto referenciado por una nave pero no cargado; solo tiene el id.
+
+  - name: bridge_starship_pilot
+    description: >
+      Puente nave ↔ piloto. Sumar medidas del hecho después de cruzar el puente repite
+      cada nave una vez por piloto.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['starship_key', 'character_key']
+    columns:
+      - name: starship_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_starship')
+                field: starship_key
+      - name: character_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_character')
+                field: character_key
+
+  # ── OBTs de consumo ────────────────────────────────────────────────────────
+  - name: obt_starships
+    description: >
+      Una fila por nave con su último snapshot. Se construye sobre la estrella.
+      pilot_count incluye pilotos no cargados; pilot_names solo nombra a los cargados.
+    columns:
+      - name: starship_id
+        data_tests:
+          - unique
+          - not_null
+      - name: pilot_names
+        description: Nombres de los pilotos cargados, separados por coma.
+
+  - name: obt_pokemon
+    description: >
+      Una fila por Pokémon y 21 columnas. Tipos, habilidades y estadísticas se pivotean
+      a columnas fijas porque tienen tope (2, 3 y 6).
+    columns:
+      - name: pokemon_id
+        data_tests:
+          - unique
+          - not_null
+      - name: power_tier
+        description: Legendary (base_experience ≥ 200), Strong (≥ 100) o Normal.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Legendary', 'Strong', 'Normal']
