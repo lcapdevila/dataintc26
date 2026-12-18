@@ -14,3 +14,11 @@ logs/
 # Python
 __pycache__/
 .venv/
+
+# Datos de origen descargados por mysql/setup_mysql.sh
+mysql/data/
+
+# Metabase local: binarios, driver y base interna (contiene credenciales)
+metabase/bin/
+metabase/plugins/
+metabase/data/

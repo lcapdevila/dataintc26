@@ -15,7 +15,7 @@ clean-targets:
 
 vars:
   # Rango de la dimensión de fechas conformada (dim_date)
-  dim_date_start: '2026-01-01'
+  dim_date_start: '2012-01-01'
   dim_date_end: '2027-12-31'
 
 models:

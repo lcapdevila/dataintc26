@@ -20,3 +20,11 @@ data_tests:
     description: >
       Cada nave de staging tiene su foto en fct_starships para su fecha de
       extracción. Verifica que la carga incremental no pierda filas.
+
+  - name: assert_maven_daily_revenue_matches_orders
+    description: >
+      Los ingresos y reembolsos totales de fct_daily_sales coinciden con staging.
+      Detecta días perdidos o duplicados al unir sesiones, órdenes y reembolsos.
+
+  - name: assert_maven_refund_not_above_item_price
+    description: Ningún reembolso supera el precio del ítem reembolsado.

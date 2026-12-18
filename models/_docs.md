@@ -83,3 +83,45 @@ Cantidad de películas en las que aparece (largo del array `films`).
 {% docs pilot_count %}
 Cantidad de pilotos que declara la nave en `pilots[]`, estén cargados o no.
 {% enddocs %}
+
+{# ── Maven Fuzzy Factory ──────────────────────────────────────────────────── #}
+
+{% docs website_session_id %}
+Id de la sesión web en la base de origen.
+{% enddocs %}
+
+{% docs order_id %}
+Id de la orden en la base de origen.
+{% enddocs %}
+
+{% docs channel_group %}
+Canal de adquisición: `paid_nonbrand` y `paid_brand` (búsqueda paga según la campaña), `paid_social` (socialbook), `organic_search` (sin UTM pero con referer de un buscador) y `direct_type_in` (sin UTM ni referer).
+{% enddocs %}
+
+{% docs utm_source %}
+Fuente UTM de la sesión (`gsearch`, `bsearch`, `socialbook`); `none` cuando la sesión no trae UTM.
+{% enddocs %}
+
+{% docs utm_campaign %}
+Campaña UTM (`nonbrand`, `brand`, `pilot`, `desktop_targeted`); `none` cuando la sesión no trae UTM.
+{% enddocs %}
+
+{% docs device_type %}
+Dispositivo de la sesión: `desktop` o `mobile`.
+{% enddocs %}
+
+{% docs price_usd %}
+Precio cobrado en USD, antes de reembolsos.
+{% enddocs %}
+
+{% docs cogs_usd %}
+Costo de la mercadería vendida (COGS) en USD.
+{% enddocs %}
+
+{% docs margin_usd %}
+Margen bruto en USD: `price_usd - cogs_usd`, antes de reembolsos.
+{% enddocs %}
+
+{% docs refund_amount_usd %}
+Monto reembolsado en USD.
+{% enddocs %}

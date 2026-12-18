@@ -1,0 +1,165 @@
+version: 2
+
+models:
+  - name: obt_orders_enriched
+    description: >
+      OBT de órdenes: una fila por orden con sesión, canal, producto principal, ítems y
+      reembolsos. Base de las tarjetas KPI y de los gráficos por mes y por producto.
+    columns:
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: Momento de la compra.
+      - name: order_date
+        description: Fecha de la orden. Es la fecha a la que se conecta el filtro de fecha del dashboard.
+        data_tests: [not_null]
+      - name: order_month
+        description: Primer día del mes de la orden.
+      - name: user_id
+        description: Id del usuario que compró.
+      - name: price_usd
+        description: "{{ doc('price_usd') }}"
+      - name: cogs_usd
+        description: "{{ doc('cogs_usd') }}"
+      - name: margin_usd
+        description: "{{ doc('margin_usd') }}"
+      - name: refund_amount_usd
+        description: "{{ doc('refund_amount_usd') }} 0 si la orden no tuvo reembolsos."
+      - name: net_revenue_usd
+        description: Ingreso neto en USD, `price_usd - refund_amount_usd`.
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+      - name: items_purchased
+        description: Cantidad de ítems según la orden.
+      - name: item_count
+        description: Cantidad de filas en order_items para la orden.
+      - name: cross_sell_items
+        description: Ítems vendidos además del producto principal.
+      - name: has_cross_sell
+        description: "`true` si la orden incluye venta cruzada."
+      - name: refunded_items
+        description: Ítems reembolsados.
+      - name: has_refund
+        description: "`true` si la orden tuvo al menos un reembolso."
+      - name: primary_product_id
+        description: Id del producto principal.
+      - name: primary_product_name
+        description: Nombre del producto principal.
+        data_tests: [not_null]
+      - name: website_session_id
+        description: "{{ doc('website_session_id') }}"
+      - name: channel_group
+        description: "{{ doc('channel_group') }}"
+        data_tests: [not_null]
+      - name: utm_source
+        description: "{{ doc('utm_source') }}"
+      - name: utm_campaign
+        description: "{{ doc('utm_campaign') }}"
+      - name: device_type
+        description: "{{ doc('device_type') }}"
+      - name: is_repeat_session
+        description: "`true` si la compra vino de un usuario que regresaba."
+      - name: landing_page
+        description: Página de entrada de la sesión que terminó en compra.
+      - name: order_tier
+        description: High Value (≥ 100 USD), Medium Value (≥ 50 USD) o Low Value.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['High Value', 'Medium Value', 'Low Value']
+
+  - name: fct_daily_sales
+    description: >
+      Hecho diario: sesiones, órdenes, ingresos, margen y reembolsos por día. No guarda
+      tasas; la conversión se calcula como sum(orders) / sum(sessions).
+    columns:
+      - name: date_key
+        description: "{{ doc('date_key') }}"
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: date
+        description: Día calendario.
+      - name: sessions
+        description: Sesiones iniciadas ese día.
+      - name: orders
+        description: Órdenes del día.
+      - name: items_sold
+        description: Ítems vendidos en el día.
+      - name: revenue_usd
+        description: Ingreso bruto del día en USD.
+      - name: cogs_usd
+        description: COGS del día en USD.
+      - name: margin_usd
+        description: Margen bruto del día en USD.
+      - name: refunded_items
+        description: Ítems reembolsados ese día.
+      - name: refund_amount_usd
+        description: Reembolsos del día en USD.
+      - name: net_revenue_usd
+        description: Ingreso bruto menos reembolsos del día.
+
+  - name: fct_channel_performance
+    description: >
+      Hecho mensual por canal, fuente, campaña y dispositivo. Guarda conteos y montos:
+      la conversión se calcula al agregar como sum(sessions_with_order) / sum(sessions).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['session_month', 'channel_group', 'utm_source', 'utm_campaign', 'device_type']
+    columns:
+      - name: session_month
+        description: Primer día del mes de las sesiones.
+        data_tests: [not_null]
+      - name: channel_group
+        description: "{{ doc('channel_group') }}"
+      - name: utm_source
+        description: "{{ doc('utm_source') }}"
+      - name: utm_campaign
+        description: "{{ doc('utm_campaign') }}"
+      - name: device_type
+        description: "{{ doc('device_type') }}"
+      - name: sessions
+        description: Sesiones del grupo.
+      - name: orders
+        description: Órdenes generadas por esas sesiones.
+      - name: sessions_with_order
+        description: Sesiones con al menos una orden (numerador de la conversión).
+      - name: revenue_usd
+        description: Ingreso bruto generado en USD.
+      - name: margin_usd
+        description: Margen bruto generado en USD.
+
+  - name: fct_product_performance
+    description: Hecho por producto, con ventas como principal y como venta cruzada, y reembolsos.
+    columns:
+      - name: product_id
+        description: Id del producto.
+        data_tests: [unique, not_null]
+      - name: product_name
+        description: Nombre del producto.
+      - name: launched_on
+        description: Fecha de lanzamiento.
+      - name: units_sold
+        description: Unidades vendidas en total.
+      - name: units_as_primary
+        description: Unidades vendidas como producto principal.
+      - name: units_as_cross_sell
+        description: Unidades vendidas como venta cruzada.
+      - name: revenue_usd
+        description: Ingreso bruto en USD.
+      - name: cogs_usd
+        description: COGS en USD.
+      - name: margin_usd
+        description: Margen bruto en USD.
+      - name: refunded_items
+        description: Unidades reembolsadas.
+      - name: refund_amount_usd
+        description: Monto reembolsado en USD.

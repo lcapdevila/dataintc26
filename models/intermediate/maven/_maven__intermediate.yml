@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: int_maven__order_refunds
+    description: Reembolsos agregados por orden.
+    columns:
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+        data_tests: [unique, not_null]
+      - name: refunded_items
+        description: Cantidad de ítems reembolsados de la orden.
+      - name: refund_amount_usd
+        description: "{{ doc('refund_amount_usd') }} Total de la orden."
+
+  - name: int_maven__session_landing_pages
+    description: Página de entrada y profundidad de navegación de cada sesión.
+    columns:
+      - name: website_session_id
+        description: "{{ doc('website_session_id') }}"
+        data_tests: [unique, not_null]
+      - name: landing_page
+        description: Primera página vista en la sesión.
+      - name: pageview_count
+        description: Cantidad de páginas vistas en la sesión.
+      - name: is_bounce
+        description: "`true` si la sesión vio una sola página."

@@ -78,3 +78,42 @@ sources:
             description: "{{ doc('airbyte_raw_id') }}"
           - name: _airbyte_extracted_at
             description: "{{ doc('extracted_at') }}"
+
+  - name: maven_fuzzy_factory
+    description: >
+      Base OLTP de Maven Fuzzy Factory (ecommerce de juguetes) en MySQL, cargada por la
+      connection de Airbyte "MySQL Maven Fuzzy Factory → MotherDuck" en Full Refresh ·
+      Overwrite. Airbyte escribe las 6 tablas en el schema raw main de airbyte_curso.
+    database: airbyte_curso
+    schema: main
+    tables:
+      - name: website_sessions
+        description: Sesiones web con su canal (UTM), dispositivo y usuario.
+        columns:
+          - name: website_session_id
+            data_tests: [unique, not_null]
+      - name: website_pageviews
+        description: Páginas vistas en cada sesión.
+        columns:
+          - name: website_pageview_id
+            data_tests: [unique, not_null]
+      - name: orders
+        description: Órdenes con su precio y costo.
+        columns:
+          - name: order_id
+            data_tests: [unique, not_null]
+      - name: order_items
+        description: Productos dentro de cada orden.
+        columns:
+          - name: order_item_id
+            data_tests: [unique, not_null]
+      - name: order_item_refunds
+        description: Reembolsos por ítem.
+        columns:
+          - name: order_item_refund_id
+            data_tests: [unique, not_null]
+      - name: products
+        description: Catálogo de productos.
+        columns:
+          - name: product_id
+            data_tests: [unique, not_null]

@@ -1,0 +1,194 @@
+version: 2
+
+models:
+  - name: stg_maven__sessions
+    description: Sesiones web con canal de adquisición derivado. Una fila por sesión.
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1
+    columns:
+      - name: website_session_id
+        description: "{{ doc('website_session_id') }}"
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: Inicio de la sesión.
+        data_tests: [not_null]
+      - name: user_id
+        description: Id del usuario (se repite en sesiones de regreso).
+      - name: is_repeat_session
+        description: "`true` si el usuario ya había visitado el sitio."
+      - name: utm_source
+        description: "{{ doc('utm_source') }}"
+      - name: utm_campaign
+        description: "{{ doc('utm_campaign') }}"
+      - name: utm_content
+        description: Variante del anuncio (UTM content).
+      - name: device_type
+        description: "{{ doc('device_type') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['desktop', 'mobile']
+      - name: http_referer
+        description: Sitio desde el que llegó la sesión.
+      - name: channel_group
+        description: "{{ doc('channel_group') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['paid_nonbrand', 'paid_brand', 'paid_social', 'organic_search', 'direct_type_in']
+      - name: session_date
+        description: Fecha de la sesión.
+      - name: session_month
+        description: Primer día del mes de la sesión.
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
+
+  - name: stg_maven__pageviews
+    description: Páginas vistas. Una fila por pageview.
+    columns:
+      - name: website_pageview_id
+        description: Id de la pageview.
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: Momento de la pageview.
+      - name: website_session_id
+        description: "{{ doc('website_session_id') }}"
+        data_tests: [not_null]
+      - name: pageview_url
+        description: Ruta de la página (`/home`, `/products`, `/cart`...).
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
+
+  - name: stg_maven__orders
+    description: Órdenes con el margen bruto calculado. Una fila por orden.
+    columns:
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: Momento de la compra.
+      - name: website_session_id
+        description: "{{ doc('website_session_id') }} Sesión en la que se hizo la compra."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_maven__sessions')
+                field: website_session_id
+      - name: user_id
+        description: Id del usuario que compró.
+      - name: primary_product_id
+        description: Producto principal de la orden.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_maven__products')
+                field: product_id
+      - name: items_purchased
+        description: Cantidad de ítems de la orden.
+      - name: price_usd
+        description: "{{ doc('price_usd') }}"
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1000
+                strictly: true
+      - name: cogs_usd
+        description: "{{ doc('cogs_usd') }}"
+      - name: margin_usd
+        description: "{{ doc('margin_usd') }}"
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+      - name: order_date
+        description: Fecha de la orden.
+      - name: order_month
+        description: Primer día del mes de la orden.
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
+
+  - name: stg_maven__order_items
+    description: Ítems vendidos. Una fila por producto dentro de una orden.
+    data_tests:
+      - dbt_expectations.expect_column_pair_values_A_to_be_greater_than_B:
+          arguments:
+            column_A: price_usd
+            column_B: cogs_usd
+    columns:
+      - name: order_item_id
+        description: Id del ítem.
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: Momento de la compra.
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_maven__orders')
+                field: order_id
+      - name: product_id
+        description: Producto vendido.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_maven__products')
+                field: product_id
+      - name: is_primary_item
+        description: "`true` si es el producto principal; `false` si es venta cruzada."
+      - name: price_usd
+        description: "{{ doc('price_usd') }}"
+      - name: cogs_usd
+        description: "{{ doc('cogs_usd') }}"
+      - name: margin_usd
+        description: "{{ doc('margin_usd') }}"
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
+
+  - name: stg_maven__refunds
+    description: Reembolsos. Una fila por ítem reembolsado.
+    columns:
+      - name: order_item_refund_id
+        description: Id del reembolso.
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: Momento del reembolso.
+      - name: order_item_id
+        description: Ítem reembolsado.
+        data_tests:
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_maven__order_items')
+                field: order_item_id
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+      - name: refund_amount_usd
+        description: "{{ doc('refund_amount_usd') }}"
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: refund_date
+        description: Fecha del reembolso.
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
+
+  - name: stg_maven__products
+    description: Catálogo de productos (4).
+    columns:
+      - name: product_id
+        description: Id del producto.
+        data_tests: [unique, not_null]
+      - name: product_name
+        description: Nombre del producto.
+        data_tests: [not_null]
+      - name: launched_on
+        description: Fecha de lanzamiento del producto.
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"
