@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: int_nager__holiday_calendar
+    description: >
+      Calendario comercial de EE.UU.: una fila por día de los años que trae Nager.Date.
+      Marca los feriados federales y deriva Black Friday (Thanksgiving + 1), Cyber Monday
+      (Thanksgiving + 4) y la temporada navideña (de Black Friday a Nochebuena).
+    columns:
+      - name: date
+        description: Día calendario.
+        data_tests: [unique, not_null]
+      - name: is_us_federal_holiday
+        description: "{{ doc('is_us_federal_holiday') }}"
+        data_tests: [not_null]
+      - name: us_holiday_name
+        description: "{{ doc('us_holiday_name') }}"
+      - name: retail_event
+        description: "{{ doc('retail_event') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Black Friday', 'Cyber Monday']
+      - name: is_holiday_season
+        description: "{{ doc('is_holiday_season') }}"
+        data_tests: [not_null]
+      - name: day_type
+        description: "{{ doc('day_type') }}"
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              arguments:
+                value_set: ['Black Friday', 'Cyber Monday', 'Feriado federal', 'Temporada navideña', 'Día normal']

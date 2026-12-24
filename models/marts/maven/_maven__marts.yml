@@ -3,8 +3,15 @@ version: 2
 models:
   - name: obt_orders_enriched
     description: >
-      OBT de órdenes: una fila por orden con sesión, canal, producto principal, ítems y
-      reembolsos. Base de las tarjetas KPI y de los gráficos por mes y por producto.
+      OBT de órdenes: una fila por orden con sesión, canal, producto principal, ítems,
+      reembolsos y el calendario comercial de EE.UU. (feriados de Nager.Date). Base de
+      las tarjetas KPI y de los gráficos por mes, por producto y por tipo de día.
+    data_tests:
+      # Integra dos fuentes: los joins con sesiones, ítems, reembolsos y el calendario
+      # no pueden duplicar ni perder órdenes.
+      - dbt_expectations.expect_table_row_count_to_equal_other_table:
+          arguments:
+            compare_model: ref('stg_maven__orders')
     columns:
       - name: order_id
         description: "{{ doc('order_id') }}"
@@ -64,6 +71,23 @@ models:
         description: "`true` si la compra vino de un usuario que regresaba."
       - name: landing_page
         description: Página de entrada de la sesión que terminó en compra.
+      - name: is_us_federal_holiday
+        description: "{{ doc('is_us_federal_holiday') }}"
+        data_tests: [not_null]
+      - name: us_holiday_name
+        description: "{{ doc('us_holiday_name') }}"
+      - name: retail_event
+        description: "{{ doc('retail_event') }}"
+      - name: is_holiday_season
+        description: "{{ doc('is_holiday_season') }}"
+        data_tests: [not_null]
+      - name: day_type
+        description: "{{ doc('day_type') }}"
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              arguments:
+                value_set: ['Black Friday', 'Cyber Monday', 'Feriado federal', 'Temporada navideña', 'Día normal']
       - name: order_tier
         description: High Value (≥ 100 USD), Medium Value (≥ 50 USD) o Low Value.
         data_tests:
@@ -73,7 +97,8 @@ models:
 
   - name: fct_daily_sales
     description: >
-      Hecho diario: sesiones, órdenes, ingresos, margen y reembolsos por día. No guarda
+      Tabla ancha diaria (OBT a nivel día): sesiones, órdenes, ingresos, margen,
+      reembolsos y tipo de día según el calendario comercial de EE.UU. No guarda
       tasas; la conversión se calcula como sum(orders) / sum(sessions).
     columns:
       - name: date_key
@@ -105,6 +130,36 @@ models:
         description: Reembolsos del día en USD.
       - name: net_revenue_usd
         description: Ingreso bruto menos reembolsos del día.
+      - name: is_weekend
+        description: "`true` si el día es sábado o domingo."
+      - name: is_us_federal_holiday
+        description: "{{ doc('is_us_federal_holiday') }}"
+        data_tests: [not_null]
+      - name: us_holiday_name
+        description: "{{ doc('us_holiday_name') }}"
+      - name: retail_event
+        description: "{{ doc('retail_event') }}"
+      - name: is_holiday_season
+        description: "{{ doc('is_holiday_season') }}"
+        data_tests: [not_null]
+      - name: day_type
+        description: "{{ doc('day_type') }}"
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              arguments:
+                value_set: ['Black Friday', 'Cyber Monday', 'Feriado federal', 'Temporada navideña', 'Día normal']
+      - name: baseline_revenue_usd
+        description: >
+          Línea base del día: ingreso promedio de los días normales del mismo día de la
+          semana, de 1 a 4 semanas antes y después. El efecto de un feriado o evento es
+          sum(revenue_usd) / sum(baseline_revenue_usd) - 1.
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+      - name: baseline_sessions
+        description: Sesiones promedio de esos mismos días de referencia.
 
   - name: fct_channel_performance
     description: >

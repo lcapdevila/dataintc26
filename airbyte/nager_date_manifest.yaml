@@ -1,0 +1,87 @@
+# Conector declarativo de Airbyte (Connector Builder) para la API pública Nager.Date.
+# Devuelve los feriados de un país para cada año configurado: una partición por año.
+# API: https://date.nager.at/Api — sin autenticación.
+version: 7.28.2
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - public_holidays
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    required:
+      - country_code
+      - years
+    properties:
+      country_code:
+        type: string
+        title: Country code
+        description: Código ISO 3166-1 alfa-2 del país (por ejemplo, US).
+        pattern: ^[A-Z]{2}$
+        default: US
+        order: 0
+      years:
+        type: array
+        title: Years
+        description: Años a extraer, uno por partición.
+        items:
+          type: string
+          pattern: ^[0-9]{4}$
+        default: ["2012", "2013", "2014", "2015"]
+        order: 1
+    additionalProperties: true
+
+streams:
+  - type: DeclarativeStream
+    name: public_holidays
+    retriever:
+      type: SimpleRetriever
+      requester:
+        type: HttpRequester
+        url: "https://date.nager.at/api/v3/PublicHolidays/{{ stream_partition['year'] }}/{{ config['country_code'] }}"
+        http_method: GET
+        request_headers:
+          Accept: application/json
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: year
+        values: "{{ config['years'] }}"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          date:
+            type: [string, "null"]
+          localName:
+            type: [string, "null"]
+          name:
+            type: [string, "null"]
+          countryCode:
+            type: [string, "null"]
+          fixed:
+            type: [boolean, "null"]
+          global:
+            type: [boolean, "null"]
+          counties:
+            type: [array, "null"]
+            items:
+              type: [string, "null"]
+          launchYear:
+            type: [integer, "null"]
+          types:
+            type: [array, "null"]
+            items:
+              type: [string, "null"]

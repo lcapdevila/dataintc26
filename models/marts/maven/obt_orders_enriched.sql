@@ -1,5 +1,6 @@
 -- OBT de órdenes: una fila por orden con el contexto de la sesión, el producto
--- principal, los ítems y los reembolsos. Es la tabla base del dashboard.
+-- principal, los ítems, los reembolsos y el calendario comercial de EE.UU. (feriados
+-- de Nager.Date). Es la tabla base del dashboard.
 
 with orders as (
 
@@ -40,6 +41,12 @@ refunds as (
 
     select * from {{ ref('int_maven__order_refunds') }}
 
+),
+
+calendar as (
+
+    select * from {{ ref('int_nager__holiday_calendar') }}
+
 )
 
 select
@@ -78,6 +85,13 @@ select
     sessions.is_repeat_session,
     landing_pages.landing_page,
 
+    -- calendario comercial de EE.UU. (segunda fuente: Nager.Date)
+    coalesce(calendar.is_us_federal_holiday, false)            as is_us_federal_holiday,
+    calendar.us_holiday_name,
+    calendar.retail_event,
+    coalesce(calendar.is_holiday_season, false)                as is_holiday_season,
+    coalesce(calendar.day_type, 'Día normal')                  as day_type,
+
     -- segmentación
     case
         when orders.price_usd >= 100 then 'High Value'
@@ -91,3 +105,4 @@ left join landing_pages on landing_pages.website_session_id = orders.website_ses
 left join products      on products.product_id = orders.primary_product_id
 left join items         on items.order_id = orders.order_id
 left join refunds       on refunds.order_id = orders.order_id
+left join calendar      on calendar.date = orders.order_date

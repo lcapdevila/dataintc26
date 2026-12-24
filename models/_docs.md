@@ -125,3 +125,23 @@ Margen bruto en USD: `price_usd - cogs_usd`, antes de reembolsos.
 {% docs refund_amount_usd %}
 Monto reembolsado en USD.
 {% enddocs %}
+
+{% docs is_us_federal_holiday %}
+`true` si el día es feriado en todo EE.UU. según Nager.Date (en 2012–2015, 10 por año). Si el feriado cae en fin de semana, se marca el día hábil en que se observa.
+{% enddocs %}
+
+{% docs us_holiday_name %}
+Nombre del feriado federal de EE.UU. ese día (Thanksgiving Day, Christmas Day...); nulo si no es feriado.
+{% enddocs %}
+
+{% docs retail_event %}
+Evento de retail derivado de Thanksgiving: `Black Friday` (el viernes siguiente) o `Cyber Monday` (el lunes siguiente); nulo el resto de los días.
+{% enddocs %}
+
+{% docs is_holiday_season %}
+`true` durante la temporada de compras navideña de EE.UU.: de Black Friday a Nochebuena.
+{% enddocs %}
+
+{% docs day_type %}
+Tipo de día para comparar ventas, en este orden de prioridad: `Black Friday`, `Cyber Monday`, `Feriado federal`, `Temporada navideña` o `Día normal`.
+{% enddocs %}

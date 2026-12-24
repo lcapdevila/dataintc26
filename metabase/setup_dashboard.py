@@ -4,7 +4,8 @@ Configura Metabase por API, de forma idempotente (se puede correr varias veces):
 1. Crea el usuario admin si Metabase está recién instalado.
 2. Registra MotherDuck (md:airbyte_curso) con el driver DuckDB.
 3. Crea la colección, las tarjetas y el dashboard
-   "Maven Fuzzy Factory — Dashboard de Ecommerce" con dos filtros: Fecha y Canal.
+   "Maven Fuzzy Factory — Dashboard de Ecommerce" con tres filtros: Fecha, Canal y
+   Tipo de día (calendario comercial de EE.UU., de la fuente Nager.Date).
 
 Uso (desde la raíz del repo, con .venv):
     source .env
@@ -87,17 +88,20 @@ def ensure_database() -> int:
     return created.json()["id"]
 
 
-def sync_and_wait(db_id: int, needed: list[str], timeout: int = 600) -> dict[str, dict]:
-    """Pide un sync de schema y espera a que aparezcan las tablas necesarias."""
+def sync_and_wait(db_id: int, needed: dict[str, list[str]], timeout: int = 600) -> dict[str, dict]:
+    """Pide un sync de schema y espera a que aparezcan las tablas y columnas necesarias."""
     client.post(f"/api/database/{db_id}/sync_schema").raise_for_status()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         meta = client.get(f"/api/database/{db_id}/metadata", params={"include_hidden": "true"}).json()
         tables = {f"{t['schema']}.{t['name']}": t for t in meta["tables"]}
-        if all(n in tables and tables[n]["fields"] for n in needed):
+        if all(
+            n in tables and set(cols) <= {f["name"] for f in tables[n]["fields"]}
+            for n, cols in needed.items()
+        ):
             return tables
         time.sleep(5)
-    raise TimeoutError(f"Metabase no vio las tablas {needed} después del sync")
+    raise TimeoutError(f"Metabase no vio las tablas y columnas {needed} después del sync")
 
 
 def field_id(tables: dict, table: str, column: str) -> int:
@@ -124,6 +128,8 @@ TITLES = {
     "dispositivo": "Dispositivo", "conversion_pct": "Conversión", "producto": "Producto",
     "dia": "Día", "canal": "Canal", "fuente": "Fuente", "campania": "Campaña",
     "sesiones": "Sesiones", "ingreso_por_sesion_usd": "Ingreso por sesión",
+    "evento": "Feriado o evento", "efecto_pct": "Efecto vs. línea base",
+    "linea_base_usd": "Línea base (días normales)",
 }
 
 
@@ -147,9 +153,14 @@ def card_specs(tables: dict) -> list[dict]:
     canal_obt = dimension_tag("canal", "Canal", field_id(tables, OBT, "channel_group"), "string/=")
     fecha_ch = dimension_tag("fecha", "Fecha", field_id(tables, CHANNELS, "session_month"), "date/all-options")
     canal_ch = dimension_tag("canal", "Canal", field_id(tables, CHANNELS, "channel_group"), "string/=")
-    obt_tags = {"fecha": fecha_obt, "canal": canal_obt}
+    tipo_obt = dimension_tag("tipo", "Tipo de día", field_id(tables, OBT, "day_type"), "string/=")
+    fecha_day = dimension_tag("fecha", "Fecha", field_id(tables, DAILY, "date"), "date/all-options")
+    tipo_day = dimension_tag("tipo", "Tipo de día", field_id(tables, DAILY, "day_type"), "string/=")
+    obt_tags = {"fecha": fecha_obt, "canal": canal_obt, "tipo": tipo_obt}
     ch_tags = {"fecha": fecha_ch, "canal": canal_ch}
-    where = "where {{fecha}} and {{canal}}"
+    day_tags = {"fecha": fecha_day, "tipo": tipo_day}
+    where = "where {{fecha}} and {{canal}} and {{tipo}}"
+    where_ch = "where {{fecha}} and {{canal}}"
 
     return [
         {
@@ -194,7 +205,7 @@ def card_specs(tables: dict) -> list[dict]:
                 "-- Conversión = sesiones con al menos una orden / sesiones (no se promedian tasas)\n"
                 "select device_type as dispositivo,\n"
                 "       round(100.0 * sum(sessions_with_order) / nullif(sum(sessions), 0), 2) as conversion_pct\n"
-                f"from {CHANNELS}\n{where}\ngroup by 1\norder by 2 desc"
+                f"from {CHANNELS}\n{where_ch}\ngroup by 1\norder by 2 desc"
             ),
             "settings": {
                 "graph.dimensions": ["dispositivo"], "graph.metrics": ["conversion_pct"],
@@ -216,19 +227,64 @@ def card_specs(tables: dict) -> list[dict]:
         },
         {
             "key": "daily", "name": "Ventas diarias", "display": "line", "tags": obt_tags,
-            "description": "Sin filtro de fecha muestra los últimos 30 días del dataset; "
-            "con filtro, el rango elegido. Respeta también el filtro Canal.",
+            "description": "Sin filtros de fecha ni de tipo de día muestra los últimos 30 días del "
+            "dataset; con alguno de ellos, todos los días que lo cumplen. Respeta también el filtro Canal.",
             "sql": (
                 "select order_date as dia,\n       sum(price_usd) as ingresos_usd,\n       count(*) as ordenes\n"
                 f"from {OBT}\n{where}\n"
                 f"  and (order_date > (select max(order_date) - 30 from {OBT})\n"
-                "       [[or {{fecha}}]])\ngroup by 1\norder by 1"
+                "       [[or {{fecha}}]] [[or {{tipo}}]])\ngroup by 1\norder by 1"
             ),
             "settings": {
                 "graph.dimensions": ["dia"], "graph.metrics": ["ingresos_usd"],
                 "graph.x_axis.title_text": "Día", "graph.y_axis.title_text": "USD",
-                "series_settings": {"ingresos_usd": {"title": "Ingresos", "line.missing": "zero"}},
+                "series_settings": {"ingresos_usd": {"title": "Ingresos", "line.missing": "interpolate"}},
                 "column_settings": columns(usd=("ingresos_usd",), decimals=0),
+            },
+        },
+        {
+            "key": "holiday_lift", "name": "Efecto de feriados y eventos en las ventas", "display": "row",
+            "tags": day_tags,
+            "description": "Ingresos del día frente a su línea base: días normales del mismo día de la "
+            "semana, de 1 a 4 semanas antes y después. Se suma antes de dividir.",
+            "sql": (
+                "-- Efecto = ingresos / línea base - 1, sumando antes de dividir (no se promedian tasas)\n"
+                "select coalesce(retail_event, us_holiday_name) as evento,\n"
+                "       round(100.0 * (sum(revenue_usd) / nullif(sum(baseline_revenue_usd), 0) - 1), 1) as efecto_pct\n"
+                f"from {DAILY}\n"
+                "where (retail_event is not null or is_us_federal_holiday)\n"
+                "  and sessions > 0 and baseline_revenue_usd > 0\n"
+                "  and {{fecha}} and {{tipo}}\n"
+                "group by 1\norder by 2 desc"
+            ),
+            "settings": {
+                "graph.dimensions": ["evento"], "graph.metrics": ["efecto_pct"], "graph.show_values": True,
+                "graph.x_axis.title_text": "Feriado o evento", "graph.y_axis.title_text": "Efecto en ingresos (%)",
+                "series_settings": {"efecto_pct": {"title": "Efecto vs. línea base"}},
+                "column_settings": columns(pct=("efecto_pct",), decimals=0),
+            },
+        },
+        {
+            "key": "retail_events", "name": "Black Friday y Cyber Monday por año", "display": "bar",
+            "tags": day_tags,
+            "description": "Ingresos de cada Black Friday y Cyber Monday frente a su línea base.",
+            "sql": (
+                "select cast(year(date) as varchar) || ' · ' || retail_event as evento,\n"
+                "       sum(revenue_usd) as ingresos_usd,\n"
+                "       sum(baseline_revenue_usd) as linea_base_usd\n"
+                f"from {DAILY}\n"
+                "where retail_event is not null and {{fecha}} and {{tipo}}\n"
+                "group by date, retail_event\norder by date"
+            ),
+            "settings": {
+                "graph.dimensions": ["evento"], "graph.metrics": ["ingresos_usd", "linea_base_usd"],
+                "graph.show_values": True,
+                "graph.x_axis.title_text": "Año y evento", "graph.y_axis.title_text": "USD",
+                "series_settings": {
+                    "ingresos_usd": {"title": "Ingresos del día", "color": "#509EE3"},
+                    "linea_base_usd": {"title": "Línea base (días normales)", "color": "#C7CFD4"},
+                },
+                "column_settings": columns(usd=("ingresos_usd", "linea_base_usd"), decimals=0),
             },
         },
         {
@@ -240,7 +296,7 @@ def card_specs(tables: dict) -> list[dict]:
                 "       round(100.0 * sum(sessions_with_order) / nullif(sum(sessions), 0), 2) as conversion_pct,\n"
                 "       sum(revenue_usd) as ingresos_usd,\n"
                 "       round(sum(revenue_usd) / nullif(sum(sessions), 0), 2) as ingreso_por_sesion_usd\n"
-                f"from {CHANNELS}\n{where}\ngroup by 1, 2, 3\norder by ingresos_usd desc"
+                f"from {CHANNELS}\n{where_ch}\ngroup by 1, 2, 3\norder by ingresos_usd desc"
             ),
             "settings": {
                 "column_settings": columns(usd=("ingresos_usd", "ingreso_por_sesion_usd"), pct=("conversion_pct",), decimals=2),
@@ -291,11 +347,14 @@ LAYOUT = {
     "device":   dict(row=3, col=16, size_x=8, size_y=7),
     "products": dict(row=10, col=0, size_x=12, size_y=7),
     "daily":    dict(row=10, col=12, size_x=12, size_y=7),
-    "channels": dict(row=17, col=0, size_x=24, size_y=9),
+    "holiday_lift":  dict(row=17, col=0, size_x=12, size_y=8),
+    "retail_events": dict(row=17, col=12, size_x=12, size_y=8),
+    "channels": dict(row=25, col=0, size_x=24, size_y=9),
 }
 PARAMETERS = [
     {"id": "fecha", "name": "Fecha", "slug": "fecha", "type": "date/all-options", "sectionId": "date"},
     {"id": "canal", "name": "Canal", "slug": "canal", "type": "string/=", "sectionId": "string"},
+    {"id": "tipo", "name": "Tipo de día", "slug": "tipo_de_dia", "type": "string/=", "sectionId": "string"},
 ]
 
 
@@ -307,16 +366,22 @@ def upsert_dashboard(cards: dict[str, tuple[int, dict]], collection_id: int) -> 
         json={
             "name": DASHBOARD,
             "collection_id": collection_id,
-            "description": "KPIs, tendencia, canales y productos de Maven Fuzzy Factory. "
-            "Filtro Fecha: fecha de la orden (mes de la sesión en las tarjetas de canal).",
         },
     ).json()["id"]
+    client.put(
+        f"/api/dashboard/{dash_id}",
+        json={
+            "description": "KPIs, tendencia, productos, efecto de feriados y canales de Maven Fuzzy "
+            "Factory. Fecha: fecha de la orden (mes de la sesión en las tarjetas de canal). Tipo de "
+            "día: calendario comercial de EE.UU. de Nager.Date (no aplica a las tarjetas de canal).",
+        },
+    ).raise_for_status()
 
     dashcards = []
     for i, (key, (card_id, spec)) in enumerate(cards.items(), start=1):
         mappings = [
             {"parameter_id": p, "card_id": card_id, "target": ["dimension", ["template-tag", p]]}
-            for p in ("fecha", "canal")
+            for p in ("fecha", "canal", "tipo")
             if p in spec["tags"]
         ]
         dashcards.append({"id": -i, "card_id": card_id, "parameter_mappings": mappings, **LAYOUT[key]})
@@ -330,7 +395,11 @@ def main() -> None:
     print(f"METABASE_DATABASE_ID={db_id}")
     if "--only-connection" in sys.argv:
         return
-    tables = sync_and_wait(db_id, [OBT, CHANNELS, DAILY])
+    tables = sync_and_wait(
+        db_id,
+        {OBT: ["order_date", "channel_group", "day_type"], CHANNELS: ["session_month", "channel_group"],
+         DAILY: ["date", "day_type", "baseline_revenue_usd"]},
+    )
     collection_id = ensure_collection()
     cards = {}
     for spec in card_specs(tables):

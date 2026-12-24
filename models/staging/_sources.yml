@@ -117,3 +117,52 @@ sources:
         columns:
           - name: product_id
             data_tests: [unique, not_null]
+
+  - name: nager_date
+    description: >
+      Feriados de EE.UU. de la API pública Nager.Date (https://date.nager.at), sin
+      autenticación. Los extrae un conector declarativo propio de Airbyte, hecho con el
+      Connector Builder (airbyte/nager_date_manifest.yaml): una partición por año
+      configurado (2012 a 2015). La connection "Nager.Date US Holidays → MotherDuck"
+      corre en Full Refresh · Overwrite y escribe en el schema raw main de airbyte_curso.
+    database: airbyte_curso
+    schema: main
+    tables:
+      - name: public_holidays
+        description: >
+          Un registro por feriado y alcance. La API repite fecha y nombre cuando un
+          feriado tiene alcances distintos, así que no hay clave natural.
+        data_tests:
+          # 10 a 16 feriados por año para 4 años: una sync vacía o parcial falla acá
+          - dbt_expectations.expect_table_row_count_to_be_between:
+              arguments:
+                min_value: 40
+                max_value: 120
+        columns:
+          - name: date
+            description: Fecha del feriado (o del día en que se observa) como texto ISO.
+            data_tests:
+              - not_null
+              # Contrato con la API: staging castea este texto a date
+              - dbt_expectations.expect_column_values_to_match_regex:
+                  arguments:
+                    regex: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          - name: name
+            description: Nombre del feriado en inglés.
+            data_tests: [not_null]
+          - name: countrycode
+            description: Código ISO del país. La connection pide solo EE.UU.
+            data_tests:
+              - dbt_expectations.expect_column_values_to_be_in_set:
+                  arguments:
+                    value_set: ['US']
+          - name: global
+            description: "`true` si el feriado rige en todo el país."
+          - name: types
+            description: JSON array con los tipos (Public, Bank, Observance, Optional, School, Authorities).
+          - name: counties
+            description: JSON array con los estados donde rige; vacío si es nacional.
+          - name: _airbyte_raw_id
+            description: "{{ doc('airbyte_raw_id') }}"
+          - name: _airbyte_extracted_at
+            description: "{{ doc('extracted_at') }}"

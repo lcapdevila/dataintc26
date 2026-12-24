@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: stg_nager__public_holidays
+    description: >
+      Feriados de EE.UU. de Nager.Date con tipos y alcance ya parseados del JSON. Un
+      registro por feriado y alcance: el mismo día puede aparecer más de una vez.
+    columns:
+      - name: holiday_record_id
+        description: Clave sustituta, hash de fecha, nombre, tipos y alcance.
+        data_tests: [unique, not_null]
+      - name: holiday_date
+        description: Fecha en que se observa el feriado (si cae en fin de semana, la API trae el día hábil que se toma libre).
+        data_tests: [not_null]
+      - name: holiday_name
+        description: Nombre del feriado en inglés.
+        data_tests:
+          - not_null
+          # El calendario deriva Black Friday, Cyber Monday y la temporada navideña de
+          # estos nombres: si la API los cambia, el test falla antes que los marts.
+          - dbt_expectations.expect_column_distinct_values_to_contain_set:
+              arguments:
+                value_set: ['Thanksgiving Day', 'Christmas Day', 'Independence Day', 'Memorial Day']
+      - name: local_name
+        description: Nombre local del feriado.
+      - name: country_code
+        description: Código ISO 3166-1 del país (`US`).
+      - name: is_nationwide
+        description: "`true` si rige en todo el país (feriado federal o bancario nacional)."
+        data_tests: [not_null]
+      - name: holiday_types
+        description: Lista de tipos del feriado (Public, Bank, Observance, Optional...).
+      - name: is_public_holiday
+        description: "`true` si entre sus tipos está Public."
+      - name: state_count
+        description: Cantidad de estados donde rige; 0 si es nacional.
+      - name: is_fixed_date
+        description: "`true` si cae siempre en la misma fecha del año."
+      - name: extracted_at
+        description: "{{ doc('extracted_at') }}"

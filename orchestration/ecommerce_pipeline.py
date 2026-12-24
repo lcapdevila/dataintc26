@@ -1,7 +1,11 @@
 """
-Pipeline ELT de Maven Fuzzy Factory, orquestado con Prefect 3.
+Pipeline ELT de Maven Fuzzy Factory, orquestado con Prefect 3. Integra dos fuentes:
 
-    MySQL → Airbyte → MotherDuck → dbt build → validación → Metabase
+    MySQL (órdenes, sesiones, productos) ─┐
+                                          ├─ Airbyte → MotherDuck → dbt build → validación → Metabase
+    API Nager.Date (feriados de EE.UU.) ──┘
+
+Las dos syncs de Airbyte corren en paralelo; dbt espera a que terminen ambas.
 
 Uso (desde la raíz del repo, con .venv activado):
 
@@ -32,6 +36,7 @@ load_dotenv(REPO_DIR / ".env")
 
 AIRBYTE_API_URL = os.getenv("AIRBYTE_API_URL", "http://localhost:8000/api/public/v1")
 AIRBYTE_CONNECTION_ID = os.getenv("AIRBYTE_CONNECTION_ID")
+AIRBYTE_HOLIDAYS_CONNECTION_ID = os.getenv("AIRBYTE_HOLIDAYS_CONNECTION_ID")
 DBT_PROJECT_DIR = Path(os.getenv("DBT_PROJECT_DIR", REPO_DIR))
 DBT_PROFILES_DIR = Path(os.getenv("DBT_PROFILES_DIR", REPO_DIR))
 METABASE_URL = os.getenv("METABASE_URL")
@@ -54,8 +59,8 @@ def _airbyte_token(client: httpx.Client) -> str:
     return response.json()["access_token"]
 
 
-@task(name="Airbyte · sync MySQL → MotherDuck", retries=2, retry_delay_seconds=60)
-def sync_airbyte(connection_id: str, poll_seconds: int = 15, timeout_minutes: int = 90) -> dict:
+@task(name="Airbyte · sync", task_run_name="Airbyte · sync {source_name}", retries=2, retry_delay_seconds=60)
+def sync_airbyte(connection_id: str, source_name: str, poll_seconds: int = 15, timeout_minutes: int = 90) -> dict:
     """Crea un job de sync con la API pública (POST /jobs) y espera a que termine."""
     logger = get_run_logger()
     with httpx.Client(timeout=60) as client:
@@ -96,7 +101,10 @@ def sync_airbyte(connection_id: str, poll_seconds: int = 15, timeout_minutes: in
                     f"Sync OK · {job.get('rowsSynced', 0):,} filas · "
                     f"{job.get('bytesSynced', 0) / 1e6:,.1f} MB · duración {job.get('duration')}"
                 )
-                return {"job_id": job_id, "rows_synced": job.get("rowsSynced", 0), "duration": job.get("duration")}
+                return {
+                    "source": source_name, "job_id": job_id,
+                    "rows_synced": job.get("rowsSynced", 0), "duration": job.get("duration"),
+                }
             if status in TERMINAL_FAILURES:
                 raise RuntimeError(f"El job de Airbyte {job_id} terminó como {status}")
             time.sleep(poll_seconds)
@@ -117,7 +125,8 @@ def dbt_build(select: str | None = None) -> None:
 
 @task(name="Validar marts")
 def validate_marts() -> dict:
-    """Contrasta los marts con las tablas raw: ninguna orden se pierde en el camino."""
+    """Contrasta los marts con las tablas raw de las dos fuentes: ninguna orden se pierde y
+    todas las fechas de órdenes tienen su día en el calendario de feriados."""
     logger = get_run_logger()
     # dbt-duckdb ya tiene abierta en este proceso una conexión a md:airbyte_curso con
     # otra configuración; por eso se abre una base en memoria y se adjunta MotherDuck.
@@ -128,12 +137,23 @@ def validate_marts() -> dict:
         "select count(*), sum(price_usd), sum(margin_usd) from dwh.main_marts.obt_orders_enriched"
     ).fetchall()[0]
     daily_revenue = con.sql("select sum(revenue_usd) from dwh.main_marts.fct_daily_sales").fetchall()[0][0]
+    raw_holidays = con.sql("select count(*) from dwh.main.public_holidays").fetchall()[0][0]
+    stg_holidays = con.sql("select count(*) from dwh.main_staging.stg_nager__public_holidays").fetchall()[0][0]
+    uncovered = con.sql(
+        "select count(*) from dwh.main_marts.obt_orders_enriched as o "
+        "anti join dwh.main_intermediate.int_nager__holiday_calendar as c on c.date = o.order_date"
+    ).fetchall()[0][0]
+    black_friday = con.sql(
+        "select coalesce(sum(price_usd), 0) from dwh.main_marts.obt_orders_enriched where retail_event = 'Black Friday'"
+    ).fetchall()[0][0]
     con.close()
 
     checks = {
         "órdenes raw = OBT": raw_orders == obt_orders,
         "ingreso raw = OBT": round(float(raw_revenue), 2) == round(float(obt_revenue), 2),
         "ingreso OBT = ventas diarias": round(float(obt_revenue), 2) == round(float(daily_revenue), 2),
+        "feriados raw = staging": raw_holidays == stg_holidays and raw_holidays > 0,
+        "calendario cubre todas las órdenes": uncovered == 0,
     }
     for name, ok in checks.items():
         logger.info(f"{'OK  ' if ok else 'FALLA'} {name}")
@@ -145,6 +165,8 @@ def validate_marts() -> dict:
         "revenue_usd": round(float(obt_revenue), 2),
         "margin_usd": round(float(margin), 2),
         "aov_usd": round(float(obt_revenue) / obt_orders, 2),
+        "holiday_records": raw_holidays,
+        "black_friday_revenue_usd": round(float(black_friday), 2),
     }
     logger.info(f"KPIs: {kpis}")
     return kpis
@@ -171,19 +193,26 @@ def refresh_metabase() -> None:
 
 @flow(name="Ecommerce ELT Pipeline", log_prints=True)
 def ecommerce_pipeline(run_extract: bool = True, dbt_select: str | None = None, run_metabase: bool = True) -> dict:
-    """MySQL → Airbyte → MotherDuck → dbt build → validación → Metabase.
+    """MySQL + Nager.Date → Airbyte → MotherDuck → dbt build → validación → Metabase.
 
     Args:
         run_extract: si es False, se saltea Airbyte (útil al desarrollar modelos).
         dbt_select: selector de dbt, por ejemplo "+obt_orders_enriched". None = todo el proyecto.
         run_metabase: refrescar la metadata de Metabase al final.
     """
-    sync = sync_airbyte(AIRBYTE_CONNECTION_ID) if run_extract else None
+    syncs = None
+    if run_extract:
+        # Las dos extracciones son independientes: se lanzan juntas y dbt espera a ambas.
+        futures = [
+            sync_airbyte.submit(AIRBYTE_CONNECTION_ID, source_name="MySQL Maven Fuzzy Factory"),
+            sync_airbyte.submit(AIRBYTE_HOLIDAYS_CONNECTION_ID, source_name="Nager.Date feriados EE.UU."),
+        ]
+        syncs = [future.result() for future in futures]
     dbt_build(select=dbt_select)
     kpis = validate_marts()
     if run_metabase:
         refresh_metabase()
-    return {"status": "success", "sync": sync, "kpis": kpis}
+    return {"status": "success", "syncs": syncs, "kpis": kpis}
 
 
 @flow(name="dbt Only Pipeline", log_prints=True)
@@ -200,7 +229,7 @@ if __name__ == "__main__":
             # Sin zona horaria el cron se interpreta en UTC (06:00 UTC = 03:00 en Asunción)
             schedules=[Cron("0 6 * * *", timezone="America/Asuncion")],
             parameters={"run_extract": True, "dbt_select": None, "run_metabase": True},
-            tags=["ecommerce", "maven-fuzzy-factory"],
+            tags=["ecommerce", "maven-fuzzy-factory", "nager-date"],
         )
     else:
         print(ecommerce_pipeline())
